@@ -1,0 +1,5 @@
+{
+  "name": "Forge AI - LLM Factory",
+  "description": "A powerful visual workbench to craft, tune, and deploy specialized 'Mini LLMs' using the Gemini API. Design personas, set system constraints, and test in real-time.",
+  "requestFramePermissions": []
+}
