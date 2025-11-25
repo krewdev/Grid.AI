@@ -15,8 +15,8 @@ from datetime import datetime
 import numpy as np
 import logging
 
-from demand_forecast import LSTMDemandForecaster, ForecastResult
-from optimization_agent import OptimizationAgent, TradingSignal
+from examples.ai_engine.demand_forecast import LSTMDemandForecaster, ForecastResult
+from examples.ai_engine.optimization_agent import OptimizationAgent, TradingSignal
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

@@ -15,9 +15,9 @@ from typing import Dict, Optional
 from dataclasses import dataclass
 from datetime import datetime
 
-from modbus_client import ModbusClient, DeviceState as ModbusDeviceState
-from opcua_client import OPCUAClient
-from mqtt_subscriber import MQTTSubscriber, SensorReading
+from examples.plc_middleware.modbus_client import ModbusClient, DeviceState as ModbusDeviceState
+from examples.plc_middleware.opcua_client import OPCUAClient
+from examples.plc_middleware.mqtt_subscriber import MQTTSubscriber, SensorReading
 
 
 @dataclass
