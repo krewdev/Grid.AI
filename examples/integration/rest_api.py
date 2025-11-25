@@ -10,19 +10,16 @@ import time
 import sys
 import os
 
-# Ensure we can import from the examples directory
-current_dir = os.path.dirname(os.path.abspath(__file__))
-# Go up two levels to reach the examples root
-examples_dir = os.path.abspath(os.path.join(current_dir, '..'))
-if examples_dir not in sys.path:
-    sys.path.insert(0, examples_dir)
+# Add project root to sys.path so we can import examples as a package
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
 
-from integration.end_to_end_workflow import GRidAISystem
-from integration.hedera_service import HederaService
-from plc_middleware.hardware_abstraction import HardwareManager
-from ai_engine.demand_forecast import LSTMDemandForecaster
-from ai_engine.optimization_agent import OptimizationAgent
-from ai_engine.trading_signal_generator import TradingSignalGenerator, MarketConditions
+from examples.plc_middleware.hardware_abstraction import HardwareManager
+from examples.ai_engine.demand_forecast import LSTMDemandForecaster
+from examples.ai_engine.optimization_agent import OptimizationAgent
+from examples.ai_engine.trading_signal_generator import TradingSignalGenerator, MarketConditions
+from examples.integration.hedera_service import HederaService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -35,8 +32,6 @@ logger.info("Initializing GRid AI System Components...")
 
 # 1. Hardware
 hardware = HardwareManager()
-# For POC, we might want to attach the simulator or mock devices
-# hardware.add_device("solar_001", ...) 
 
 # 2. AI
 forecaster = LSTMDemandForecaster(input_size=10, hidden_size=64)
@@ -46,20 +41,8 @@ signal_generator = TradingSignalGenerator(forecaster, optimizer)
 # 3. Hedera
 hedera_service = HederaService()
 
-# 4. System Integration
-# We pass None for energy_token/marketplace for now as we use HederaService directly in API
-# or we could wrap HederaService in a compatible interface
-system = GRidAISystem(
-    hardware,
-    forecaster,
-    optimizer,
-    signal_generator,
-    energy_token=None,
-    marketplace=None
-)
-
-# Initialize mock historical data for POC
-system.historical_demand = [5.0 + (i % 24)/10.0 for i in range(200)]
+# Mock historical data for POC
+historical_demand = [5.0 + (i % 24)/10.0 for i in range(200)]
 
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -73,7 +56,7 @@ def health_check():
 @app.route('/api/devices', methods=['GET'])
 def list_devices():
     try:
-        device_states = system.hardware.get_all_device_states()
+        device_states = hardware.get_all_device_states()
         devices = []
         for device_id, state in device_states.items():
             devices.append({
@@ -96,16 +79,13 @@ def execute_trade():
         amount_kwh = float(data.get('amount_kwh', 0.0))
         price_per_kwh = float(data.get('price_per_kwh', 0.0))
         
-        # Determine buyer/seller based on action
-        # In a real app, this would come from the user session or matched order
         if action == "buy":
-            buyer_id = "0.0.12345" # User
-            seller_id = "0.0.67890" # Grid/Peer
+            buyer_id = "0.0.12345"
+            seller_id = "0.0.67890"
         else:
-            buyer_id = "0.0.67890" # Grid/Peer
-            seller_id = "0.0.12345" # User
+            buyer_id = "0.0.67890"
+            seller_id = "0.0.12345"
             
-        # Execute on Hedera
         tx_id = hedera_service.execute_trade(buyer_id, seller_id, amount_kwh, price_per_kwh)
         
         return jsonify({
@@ -121,11 +101,54 @@ def execute_trade():
         logger.error(f"Error executing trade: {e}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/trading/signals', methods=['GET'])
+def get_trading_signals():
+    """Get AI-generated trading signals"""
+    try:
+        market = MarketConditions(
+            current_price=0.12,
+            price_trend="stable",
+            volatility=0.02,
+            volume_24h=1000.0,
+            timestamp=time.time()
+        )
+        
+        current_state = {
+            'demand': 5.0,
+            'battery_soc': 50.0,
+            'solar_generation': 3.0,
+            'grid_price': market.current_price,
+            'timestamp': time.time()
+        }
+        
+        opportunities = signal_generator.generate_opportunities(
+            current_state,
+            market,
+            historical_demand,
+            weather_data=None
+        )
+        
+        signals = []
+        for opp in opportunities[:5]:
+            signals.append({
+                'action': opp.signal.action,
+                'amount_kwh': opp.signal.amount_kwh,
+                'price_per_kwh': opp.signal.price_per_kwh,
+                'expected_profit': opp.expected_profit,
+                'risk_level': opp.risk_level,
+                'confidence': opp.signal.confidence
+            })
+        
+        return jsonify({'signals': signals, 'count': len(signals)})
+    except Exception as e:
+        logger.error(f"Error generating signals: {e}")
+        return jsonify({'error': str(e)}), 500
+
 @app.route('/api/system/status', methods=['GET'])
 def get_system_status():
     """Get overall system status (Mocked for POC if no devices)"""
     try:
-        device_states = system.hardware.get_all_device_states()
+        device_states = hardware.get_all_device_states()
         
         # Mock data if empty (for frontend dev)
         if not device_states:
@@ -138,7 +161,7 @@ def get_system_status():
                     'net_kw': 1.4
                 },
                 'battery': {'average_soc_percent': 76.5},
-                'historical_data_points': len(system.historical_demand)
+                'historical_data_points': len(historical_demand)
             })
             
         total_power = sum(s.power_output_kw for s in device_states.values())
