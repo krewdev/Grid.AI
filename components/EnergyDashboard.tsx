@@ -26,11 +26,13 @@ export const EnergyDashboard: React.FC = () => {
         // const data = await res.json();
         
         // Mock data for POC
+        const generation = 5.2 + Math.random();
+        const demand = 3.8 + Math.random() * 0.5;
         const mockData: SystemStatus = {
           power: {
-            total_generation_kw: 5.2 + Math.random(),
-            total_demand_kw: 3.8 + Math.random() * 0.5,
-            net_kw: 1.4
+            total_generation_kw: generation,
+            total_demand_kw: demand,
+            net_kw: generation - demand
           },
           battery: {
             average_soc_percent: 76
