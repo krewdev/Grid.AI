@@ -11,24 +11,23 @@ Flow:
 
 import asyncio
 import time
+import sys
+import os
 from typing import Dict, List
 from datetime import datetime
 
-# Import GRid AI components
-import sys
-import os
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+# Ensure we can import from the examples directory
+current_dir = os.path.dirname(os.path.abspath(__file__))
+# Go up two levels to reach the examples root
+examples_dir = os.path.abspath(os.path.join(current_dir, '..'))
+if examples_dir not in sys.path:
+    sys.path.insert(0, examples_dir)
 
 from plc_middleware.hardware_abstraction import HardwareManager, ModbusInterface
 from ai_engine.demand_forecast import LSTMDemandForecaster
 from ai_engine.optimization_agent import OptimizationAgent
 from ai_engine.trading_signal_generator import TradingSignalGenerator, MarketConditions
-from hedera_contracts.EnergyToken import EnergyToken
-from hedera_contracts.EnergyMarketplace import EnergyMarketplace
-
-# Note: Hedera imports would require actual SDK setup
-# This is a simplified example showing the integration pattern
-
+from integration.hedera_service import HederaService
 
 class GRidAISystem:
     """
@@ -46,15 +45,14 @@ class GRidAISystem:
         forecaster: LSTMDemandForecaster,
         optimizer: OptimizationAgent,
         signal_generator: TradingSignalGenerator,
-        energy_token: EnergyToken,
-        marketplace: EnergyMarketplace
+        energy_token=None,
+        marketplace=None
     ):
         self.hardware = hardware_manager
         self.forecaster = forecaster
         self.optimizer = optimizer
         self.signal_generator = signal_generator
-        self.energy_token = energy_token
-        self.marketplace = marketplace
+        self.hedera_service = HederaService()
         
         self.historical_demand = []
         self.running = False
@@ -90,7 +88,7 @@ class GRidAISystem:
             print(f"   Average 24h forecast: {avg_forecast:.2f} kW")
         else:
             forecast = []
-            avg_forecast = sum(s.load_demand_kw for s in device_states.values()) / max(1, len(device_states))
+            avg_forecast = sum(s.load_demand_kw for s in device_states.values()) / max(1, len(device_states)) if device_states else 5.0
             print(f"   Using current demand (insufficient history): {avg_forecast:.2f} kW")
         
         # Step 3: Get market conditions
@@ -106,10 +104,18 @@ class GRidAISystem:
         
         # Step 4: Generate trading signals
         print("\n4. Generating trading signals...")
+        
+        # Handle empty states for simulation
+        battery_soc = 50.0
+        solar_gen = 0.0
+        if device_states:
+            battery_soc = sum(s.battery_soc_percent for s in device_states.values()) / len(device_states)
+            solar_gen = sum(s.power_output_kw for s in device_states.values())
+
         current_state = {
             'demand': avg_forecast,
-            'battery_soc': sum(s.battery_soc_percent for s in device_states.values()) / max(1, len(device_states)),
-            'solar_generation': sum(s.power_output_kw for s in device_states.values()),
+            'battery_soc': battery_soc,
+            'solar_generation': solar_gen,
             'grid_price': market.current_price,
             'timestamp': time.time()
         }
@@ -130,23 +136,29 @@ class GRidAISystem:
             for opp in opportunities[:3]:  # Limit to top 3 opportunities
                 signal = opp.signal
                 print(f"   {signal.action.upper()} {signal.amount_kwh} kWh at ${signal.price_per_kwh:.4f}/kWh")
-                print(f"   Expected profit: ${opp.expected_profit:.2f}, Risk: {opp.risk_level}")
                 
-                # Execute trade (simplified - would use actual Hedera SDK)
+                # Execute trade via Hedera Service
                 try:
-                    # In production:
-                    # if signal.action == "sell":
-                    #     listing_id = await self.marketplace.create_listing(...)
-                    # elif signal.action == "buy":
-                    #     trade = await self.marketplace.accept_listing(...)
-                    
-                    trades_executed.append({
-                        'action': signal.action,
-                        'amount': signal.amount_kwh,
-                        'price': signal.price_per_kwh,
-                        'profit': opp.expected_profit
-                    })
-                    print(f"   ✓ Trade executed successfully")
+                    if signal.action in ["buy", "sell"]:
+                        # Mock IDs for autonomous trading
+                        buyer_id = "0.0.12345" if signal.action == "buy" else "0.0.67890"
+                        seller_id = "0.0.67890" if signal.action == "buy" else "0.0.12345"
+                        
+                        tx_id = self.hedera_service.execute_trade(
+                            buyer_id, 
+                            seller_id, 
+                            int(signal.amount_kwh), 
+                            signal.price_per_kwh
+                        )
+                        
+                        trades_executed.append({
+                            'action': signal.action,
+                            'amount': signal.amount_kwh,
+                            'price': signal.price_per_kwh,
+                            'profit': opp.expected_profit,
+                            'tx_id': tx_id
+                        })
+                        print(f"   ✓ Trade executed: {tx_id}")
                 except Exception as e:
                     print(f"   ✗ Trade failed: {e}")
         
@@ -169,7 +181,6 @@ class GRidAISystem:
         
         for decision in dispatch_decisions:
             print(f"   {decision.device_id}: Setpoint {decision.power_setpoint_kw:.2f} kW")
-            print(f"      Expected savings: ${decision.expected_cost_savings:.2f}")
             
             # Execute dispatch command
             try:
@@ -192,12 +203,6 @@ class GRidAISystem:
         }
 
     async def run_continuous(self, interval_seconds: int = 300):
-        """
-        Run optimization cycles continuously
-        
-        Args:
-            interval_seconds: Time between cycles (default: 5 minutes)
-        """
         self.running = True
         print(f"Starting GRid AI system (cycle interval: {interval_seconds}s)")
         
@@ -211,57 +216,29 @@ class GRidAISystem:
                 self.running = False
             except Exception as e:
                 print(f"\nError in optimization cycle: {e}")
-                await asyncio.sleep(60)  # Wait 1 minute before retry
+                await asyncio.sleep(60)
 
     def stop(self):
-        """Stop the system"""
         self.running = False
 
-
-# Example usage
-async def main():
-    """
-    Example of complete GRid AI system integration
-    """
-    print("Initializing GRid AI System...")
-    
-    # Initialize hardware layer
-    hardware = HardwareManager()
-    hardware.add_device("solar_001", ModbusInterface("192.168.1.100", port=502))
-    # hardware.add_device("battery_001", OPCUAInterface("opc.tcp://...", node_map))
-    
-    # Initialize AI layer
-    forecaster = LSTMDemandForecaster(input_size=10, hidden_size=64)
-    optimizer = OptimizationAgent(state_size=12, action_size=10)
-    signal_generator = TradingSignalGenerator(forecaster, optimizer)
-    
-    # Initialize blockchain layer (simplified - would require actual Hedera setup)
-    # client = Client.forTestnet().setOperator(operatorId, operatorKey)
-    # energy_token = EnergyToken(client, config)
-    # marketplace = EnergyMarketplace(client, energy_token, gridAiAccountId, gridAiPrivateKey)
-    
-    # For demo purposes, create mock objects
-    energy_token = None  # Would be actual EnergyToken instance
-    marketplace = None  # Would be actual EnergyMarketplace instance
-    
-    # Create system
-    system = GRidAISystem(
-        hardware,
-        forecaster,
-        optimizer,
-        signal_generator,
-        energy_token,
-        marketplace
-    )
-    
-    # Run one cycle
-    result = await system.run_optimization_cycle()
-    print(f"\nCycle Result: {result}")
-    
-    # Or run continuously
-    # await system.run_continuous(interval_seconds=300)
-
-
 if __name__ == "__main__":
-    asyncio.run(main())
+    # Example usage
+    async def main():
+        print("Initializing GRid AI System...")
+        hardware = HardwareManager()
+        # hardware.add_device(...) 
+        
+        forecaster = LSTMDemandForecaster(input_size=10, hidden_size=64)
+        optimizer = OptimizationAgent(state_size=12, action_size=10)
+        signal_generator = TradingSignalGenerator(forecaster, optimizer)
+        
+        system = GRidAISystem(
+            hardware,
+            forecaster,
+            optimizer,
+            signal_generator
+        )
+        
+        await system.run_optimization_cycle()
 
+    asyncio.run(main())

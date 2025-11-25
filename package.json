@@ -10,10 +10,11 @@
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
-    "react-dom": "^19.2.0",
-    "react": "^19.2.0",
+    "@solana/web3.js": "1.91.1",
     "lucide-react": "^0.554.0",
-    "@solana/web3.js": "1.91.1"
+    "pip": "^0.0.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
